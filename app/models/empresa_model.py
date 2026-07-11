@@ -34,7 +34,7 @@ def buscar_empresa(empresa_id):
     return empresas[0]
 
 
-def atualizar_precos(empresa_id, preco_moto, preco_carro, preco_caminhao):
+def atualizar_config(empresa_id, preco_moto, preco_carro, preco_caminhao, quantidade_vagas):
     # garante que a empresa existe
     buscar_empresa(empresa_id)
 
@@ -45,6 +45,7 @@ def atualizar_precos(empresa_id, preco_moto, preco_carro, preco_caminhao):
             "preco_moto": preco_moto,
             "preco_carro": preco_carro,
             "preco_caminhao": preco_caminhao,
+            "quantidade_vagas": quantidade_vagas,
         })
         .eq("id", empresa_id)
         .execute()

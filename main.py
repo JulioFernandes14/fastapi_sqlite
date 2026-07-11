@@ -7,7 +7,7 @@ from app.controllers import (
     veiculo_controller,
 )
 from app.schemas.usuario_schema import UsuarioCreate, Login
-from app.schemas.empresa_schema import PrecoConfig
+from app.schemas.empresa_schema import EmpresaConfig
 from app.schemas.veiculo_schema import VeiculoEntrada, VeiculoSaida
 from app.auth.auth import get_current_user
 
@@ -51,15 +51,16 @@ def ver_config(usuario: dict = Depends(get_current_user)):
 
 
 @app.put("/empresa/config")
-def configurar_precos(
-    precos: PrecoConfig,
+def configurar_empresa(
+    config: EmpresaConfig,
     usuario: dict = Depends(get_current_user),
 ):
-    return empresa_controller.configurar_precos(
+    return empresa_controller.configurar(
         usuario["empresa_id"],
-        precos.preco_moto,
-        precos.preco_carro,
-        precos.preco_caminhao,
+        config.preco_moto,
+        config.preco_carro,
+        config.preco_caminhao,
+        config.quantidade_vagas,
     )
 
 

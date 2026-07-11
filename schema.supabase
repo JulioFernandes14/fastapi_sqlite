@@ -5,12 +5,13 @@ drop table if exists empresas cascade;
 
 
 create table empresas (
-    id             bigint generated always as identity primary key,
-    nome           text        not null,
-    preco_moto     numeric(10,2) not null default 0,
-    preco_carro    numeric(10,2) not null default 0,
-    preco_caminhao numeric(10,2) not null default 0,
-    created_at     timestamptz not null default now()
+    id               bigint generated always as identity primary key,
+    nome             text        not null,
+    preco_moto       numeric(10,2) not null default 0,
+    preco_carro      numeric(10,2) not null default 0,
+    preco_caminhao   numeric(10,2) not null default 0,
+    quantidade_vagas integer       not null default 0,
+    created_at       timestamptz not null default now()
 );
 
 
@@ -21,8 +22,6 @@ create table usuarios (
     empresa_id bigint      not null references empresas(id) on delete cascade,
     created_at timestamptz not null default now()
 );
-
-create index idx_usuarios_empresa on usuarios(empresa_id);
 
 
 create table veiculos (

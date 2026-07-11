@@ -91,7 +91,32 @@ def _resumo(veiculo, empresa, ate=None):
 # ------------------------------------------------------------
 # Operações
 # ------------------------------------------------------------
+def contar_estacionados(empresa_id):
+    response = (
+        supabase
+        .table("veiculos")
+        .select("id", count="exact")
+        .eq("empresa_id", empresa_id)
+        .eq("status", "estacionado")
+        .execute()
+    )
+    return response.count or 0
+
+
 def registrar_entrada(empresa_id, dados):
+    empresa = empresa_model.buscar_empresa(empresa_id)
+
+    # tem vaga disponível?
+    ocupadas = contar_estacionados(empresa_id)
+    if ocupadas >= empresa["quantidade_vagas"]:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Estacionamento lotado: {ocupadas} de "
+                f"{empresa['quantidade_vagas']} vagas ocupadas."
+            ),
+        )
+
     # já existe esse veículo estacionado?
     ativo = (
         supabase
