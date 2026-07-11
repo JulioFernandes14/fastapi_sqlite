@@ -1,0 +1,224 @@
+import math
+
+from datetime import datetime, timezone
+from fastapi import HTTPException
+
+from app.database.supabase_client import supabase
+from app.models import empresa_model
+
+
+# ------------------------------------------------------------
+# Helpers de cálculo
+# ------------------------------------------------------------
+def _agora():
+    return datetime.now(timezone.utc)
+
+
+def _parse_dt(valor):
+    """Converte o timestamp ISO do Supabase em datetime tz-aware."""
+    if isinstance(valor, datetime):
+        dt = valor
+    else:
+        dt = datetime.fromisoformat(valor)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _preco_do_tipo(empresa, tipo):
+    return float({
+        "moto": empresa["preco_moto"],
+        "carro": empresa["preco_carro"],
+        "caminhao": empresa["preco_caminhao"],
+    }[tipo])
+
+
+def _horas_cobradas(entrada, ate):
+    """
+    Horas cobradas: fração de hora conta como hora cheia (sem desconto).
+    Ex.: 1h30 -> 2 horas. Mínimo de 1 hora.
+    """
+    segundos = (ate - entrada).total_seconds()
+    horas = math.ceil(segundos / 3600)
+    return max(horas, 1)
+
+
+def _tempo_estacionado_str(entrada, ate):
+    total_min = int((ate - entrada).total_seconds() // 60)
+    horas, minutos = divmod(total_min, 60)
+    return f"{horas}h{minutos:02d}m"
+
+
+def _resumo(veiculo, empresa, ate=None):
+    """
+    Monta o resumo de um veículo. Se estiver 'estacionado', calcula o
+    valor PARCIAL (quanto pagaria se saísse agora). Se 'finalizado',
+    devolve os valores já registrados na saída.
+    """
+    entrada = _parse_dt(veiculo["hora_entrada"])
+    preco_hora = _preco_do_tipo(empresa, veiculo["tipo"])
+
+    base = {
+        "id": veiculo["id"],
+        "placa": veiculo["placa"],
+        "tipo": veiculo["tipo"],
+        "cor": veiculo["cor"],
+        "marca": veiculo["marca"],
+        "modelo": veiculo["modelo"],
+        "observacoes": veiculo.get("observacoes"),
+        "hora_entrada": veiculo["hora_entrada"],
+        "status": veiculo["status"],
+        "preco_hora": preco_hora,
+    }
+
+    if veiculo["status"] == "estacionado":
+        agora = ate or _agora()
+        horas = _horas_cobradas(entrada, agora)
+        base["tempo_estacionado"] = _tempo_estacionado_str(entrada, agora)
+        base["horas_cobradas"] = horas
+        base["valor_parcial"] = round(horas * preco_hora, 2)
+    else:
+        saida = _parse_dt(veiculo["hora_saida"])
+        base["hora_saida"] = veiculo["hora_saida"]
+        base["tempo_estacionado"] = _tempo_estacionado_str(entrada, saida)
+        base["valor_total"] = float(veiculo["valor_total"]) if veiculo.get("valor_total") is not None else None
+        base["desconto"] = float(veiculo["desconto"])
+        base["valor_pago"] = float(veiculo["valor_pago"]) if veiculo.get("valor_pago") is not None else None
+
+    return base
+
+
+# ------------------------------------------------------------
+# Operações
+# ------------------------------------------------------------
+def registrar_entrada(empresa_id, dados):
+    # já existe esse veículo estacionado?
+    ativo = (
+        supabase
+        .table("veiculos")
+        .select("id")
+        .eq("empresa_id", empresa_id)
+        .eq("placa", dados["placa"])
+        .eq("status", "estacionado")
+        .execute()
+    )
+    if ativo.data:
+        raise HTTPException(
+            status_code=400,
+            detail="Já existe um veículo com essa placa estacionado."
+        )
+
+    registro = {
+        "empresa_id": empresa_id,
+        "placa": dados["placa"],
+        "tipo": dados["tipo"],
+        "cor": dados["cor"],
+        "marca": dados["marca"],
+        "modelo": dados["modelo"],
+        "observacoes": dados.get("observacoes"),
+        # hora_entrada é definida pela API (não confia no cliente)
+        "hora_entrada": _agora().isoformat(),
+        "status": "estacionado",
+    }
+
+    response = supabase.table("veiculos").insert(registro).execute()
+    return response.data[0]
+
+
+def _buscar_registro(empresa_id, veiculo_id):
+    response = (
+        supabase
+        .table("veiculos")
+        .select("*")
+        .eq("id", veiculo_id)
+        .eq("empresa_id", empresa_id)
+        .execute()
+    )
+    if not response.data:
+        raise HTTPException(status_code=404, detail="Veículo não encontrado.")
+    return response.data[0]
+
+
+def listar_estacionados(empresa_id):
+    empresa = empresa_model.buscar_empresa(empresa_id)
+
+    response = (
+        supabase
+        .table("veiculos")
+        .select("*")
+        .eq("empresa_id", empresa_id)
+        .eq("status", "estacionado")
+        .order("hora_entrada", desc=False)
+        .execute()
+    )
+
+    return [_resumo(v, empresa) for v in response.data]
+
+
+def buscar_veiculo(empresa_id, veiculo_id):
+    empresa = empresa_model.buscar_empresa(empresa_id)
+    veiculo = _buscar_registro(empresa_id, veiculo_id)
+    return _resumo(veiculo, empresa)
+
+
+def registrar_saida(empresa_id, veiculo_id, desconto, valor_pago):
+    empresa = empresa_model.buscar_empresa(empresa_id)
+    veiculo = _buscar_registro(empresa_id, veiculo_id)
+
+    if veiculo["status"] == "finalizado":
+        raise HTTPException(
+            status_code=400,
+            detail="Este veículo já teve a saída registrada."
+        )
+
+    entrada = _parse_dt(veiculo["hora_entrada"])
+    saida = _agora()
+    preco_hora = _preco_do_tipo(empresa, veiculo["tipo"])
+    horas = _horas_cobradas(entrada, saida)
+
+    valor_total = round(horas * preco_hora, 2)
+    valor_esperado = round(valor_total * (1 - desconto / 100), 2)
+
+    # o valor pago tem que bater com o valor cheio ou com o valor já com desconto
+    if round(valor_pago, 2) != valor_esperado:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Valor pago (R$ {valor_pago:.2f}) não confere. "
+                f"Com {desconto:.0f}% de desconto o valor deveria ser "
+                f"R$ {valor_esperado:.2f} (valor cheio: R$ {valor_total:.2f})."
+            ),
+        )
+
+    response = (
+        supabase
+        .table("veiculos")
+        .update({
+            "hora_saida": saida.isoformat(),
+            "valor_total": valor_total,
+            "desconto": desconto,
+            "valor_pago": round(valor_pago, 2),
+            "status": "finalizado",
+        })
+        .eq("id", veiculo_id)
+        .eq("empresa_id", empresa_id)
+        .execute()
+    )
+
+    return _resumo(response.data[0], empresa)
+
+
+def historico(empresa_id):
+    empresa = empresa_model.buscar_empresa(empresa_id)
+
+    response = (
+        supabase
+        .table("veiculos")
+        .select("*")
+        .eq("empresa_id", empresa_id)
+        .eq("status", "finalizado")
+        .order("hora_saida", desc=True)
+        .execute()
+    )
+
+    return [_resumo(v, empresa) for v in response.data]
