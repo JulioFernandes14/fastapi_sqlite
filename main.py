@@ -67,6 +67,11 @@ def configurar_empresa(
 # ============================================================
 #  VEÍCULOS / ESTACIONAMENTO
 # ============================================================
+@app.get("/dashboard")
+def dashboard(usuario: dict = Depends(get_current_user)):
+    return veiculo_controller.dashboard(usuario["empresa_id"])
+
+
 @app.post("/veiculos/entrada")
 def entrada_veiculo(
     dados: VeiculoEntrada,

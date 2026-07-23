@@ -28,3 +28,8 @@ def registrar_saida(empresa_id, veiculo_id, desconto, valor_pago):
 def historico(empresa_id):
     veiculos = veiculo_model.historico(empresa_id)
     return usuario_view.resposta_sucesso("Histórico de veículos", veiculos)
+
+
+def dashboard(empresa_id):
+    dados = veiculo_model.dashboard(empresa_id)
+    return usuario_view.resposta_sucesso("Dashboard do dia", dados)

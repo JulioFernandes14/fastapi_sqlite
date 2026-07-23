@@ -1,10 +1,12 @@
 import math
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from fastapi import HTTPException
 
 from app.database.supabase_client import supabase
 from app.models import empresa_model
+
+TZ_LOCAL = timezone(timedelta(hours=-3))
 
 
 # ------------------------------------------------------------
@@ -247,3 +249,86 @@ def historico(empresa_id):
     )
 
     return [_resumo(v, empresa) for v in response.data]
+
+
+def _janela_dia_corrente():
+    """Retorna (inicio, fim) do dia de hoje em UTC, com base no fuso local."""
+    agora_local = _agora().astimezone(TZ_LOCAL)
+    inicio_local = agora_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    fim_local = inicio_local + timedelta(days=1)
+    return inicio_local.astimezone(timezone.utc), fim_local.astimezone(timezone.utc)
+
+
+def dashboard(empresa_id):
+    empresa = empresa_model.buscar_empresa(empresa_id)
+    vagas = empresa["quantidade_vagas"]
+
+    ocupadas = contar_estacionados(empresa_id)
+    livres = max(vagas - ocupadas, 0)
+    ocupacao_pct = round(ocupadas / vagas * 100, 1) if vagas else 0.0
+
+    inicio_utc, fim_utc = _janela_dia_corrente()
+
+    # --- finalizados hoje (por hora_saida): receita ---
+    saidas = (
+        supabase
+        .table("veiculos")
+        .select("*")
+        .eq("empresa_id", empresa_id)
+        .eq("status", "finalizado")
+        .gte("hora_saida", inicio_utc.isoformat())
+        .lt("hora_saida", fim_utc.isoformat())
+        .execute()
+    ).data
+
+    receita_dia = round(sum(float(v.get("valor_pago") or 0) for v in saidas), 2)
+
+    receita_por_hora_map = {h: 0.0 for h in range(24)}
+    for v in saidas:
+        h = _parse_dt(v["hora_saida"]).astimezone(TZ_LOCAL).hour
+        receita_por_hora_map[h] += float(v.get("valor_pago") or 0)
+    receita_por_hora = [
+        {"hora": h, "receita": round(receita_por_hora_map[h], 2)} for h in range(24)
+    ]
+
+    # --- entradas hoje (por hora_entrada): tráfego ---
+    entradas = (
+        supabase
+        .table("veiculos")
+        .select("hora_entrada")
+        .eq("empresa_id", empresa_id)
+        .gte("hora_entrada", inicio_utc.isoformat())
+        .lt("hora_entrada", fim_utc.isoformat())
+        .execute()
+    ).data
+
+    trafego_por_hora_map = {h: 0 for h in range(24)}
+    for v in entradas:
+        h = _parse_dt(v["hora_entrada"]).astimezone(TZ_LOCAL).hour
+        trafego_por_hora_map[h] += 1
+    trafego_por_hora = [
+        {"hora": h, "entradas": trafego_por_hora_map[h]} for h in range(24)
+    ]
+
+    # --- últimas 5 entradas (com seus dados) ---
+    ultimas = (
+        supabase
+        .table("veiculos")
+        .select("*")
+        .eq("empresa_id", empresa_id)
+        .order("hora_entrada", desc=True)
+        .limit(5)
+        .execute()
+    ).data
+    ultimas_entradas = [_resumo(v, empresa) for v in ultimas]
+
+    return {
+        "vagas_ocupadas": ocupadas,
+        "vagas_livres": livres,
+        "quantidade_vagas": vagas,
+        "ocupacao_percentual": ocupacao_pct,
+        "receita_dia": receita_dia,
+        "receita_por_hora": receita_por_hora,
+        "trafego_por_hora": trafego_por_hora,
+        "ultimas_entradas": ultimas_entradas,
+    }
