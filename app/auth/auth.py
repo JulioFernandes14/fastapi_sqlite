@@ -2,20 +2,24 @@
 import os
 import jwt
 
-from fastapi import Header, HTTPException
+from fastapi import HTTPException, Security
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from dotenv import load_dotenv
 
 load_dotenv()
 
 SECRET_KEY = os.getenv("SECRET_KEY")
 ALGORITHM = "HS256"
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def verificar_token(authorization: str = Header(None)):
-    if not authorization:
+def verificar_token(
+    credentials: HTTPAuthorizationCredentials = Security(bearer_scheme),
+):
+    if credentials is None:
         raise HTTPException(status_code=401, detail="Token não enviado")
 
-    token = authorization.replace("Bearer ", "")
+    token = credentials.credentials
 
     if len(token) < 10:
         raise HTTPException(status_code=401, detail="Token inválido")
@@ -23,16 +27,18 @@ def verificar_token(authorization: str = Header(None)):
     return token
 
 
-def get_current_user(authorization: str = Header(None)):
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Security(bearer_scheme),
+):
     """
     Decodifica o JWT e retorna os dados do usuário logado.
     É a dependência usada em todas as rotas do sistema para
     garantir o isolamento por empresa (multiempresa).
     """
-    if not authorization:
+    if credentials is None:
         raise HTTPException(status_code=401, detail="Token não enviado")
 
-    token = authorization.replace("Bearer ", "")
+    token = credentials.credentials
 
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
