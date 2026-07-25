@@ -43,10 +43,8 @@ def cadastrar_usuario(email, senha, nome_empresa):
             detail="Já existe um usuário cadastrado com este email."
         )
 
-    # 1) cria a empresa primeiro (o usuário é o dono dela)
     empresa = empresa_model.criar_empresa(nome_empresa)
 
-    # 2) cria o usuário vinculado à empresa
     senha_hash = bcrypt.hashpw(
         senha.encode("utf-8"),
         bcrypt.gensalt()
@@ -64,7 +62,6 @@ def cadastrar_usuario(email, senha, nome_empresa):
             .execute()
         )
     except Exception:
-        # se falhar ao criar o usuário, desfaz a empresa órfã
         empresa_model.remover_empresa(empresa["id"])
         raise HTTPException(
             status_code=400,

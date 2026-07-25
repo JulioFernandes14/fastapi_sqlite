@@ -8,10 +8,6 @@ from app.models import empresa_model
 
 TZ_LOCAL = timezone(timedelta(hours=-3))
 
-
-# ------------------------------------------------------------
-# Helpers de cálculo
-# ------------------------------------------------------------
 def _agora():
     return datetime.now(timezone.utc)
 
@@ -89,10 +85,6 @@ def _resumo(veiculo, empresa, ate=None):
 
     return base
 
-
-# ------------------------------------------------------------
-# Operações
-# ------------------------------------------------------------
 def contar_estacionados(empresa_id):
     response = (
         supabase
@@ -107,8 +99,6 @@ def contar_estacionados(empresa_id):
 
 def registrar_entrada(empresa_id, dados):
     empresa = empresa_model.buscar_empresa(empresa_id)
-
-    # tem vaga disponível?
     ocupadas = contar_estacionados(empresa_id)
     if ocupadas >= empresa["quantidade_vagas"]:
         raise HTTPException(
@@ -119,7 +109,6 @@ def registrar_entrada(empresa_id, dados):
             ),
         )
 
-    # já existe esse veículo estacionado?
     ativo = (
         supabase
         .table("veiculos")
@@ -143,7 +132,6 @@ def registrar_entrada(empresa_id, dados):
         "marca": dados["marca"],
         "modelo": dados["modelo"],
         "observacoes": dados.get("observacoes"),
-        # hora_entrada é definida pela API (não confia no cliente)
         "hora_entrada": _agora().isoformat(),
         "status": "estacionado",
     }
@@ -206,7 +194,6 @@ def registrar_saida(empresa_id, veiculo_id, desconto, valor_pago):
     valor_total = round(horas * preco_hora, 2)
     valor_esperado = round(valor_total * (1 - desconto / 100), 2)
 
-    # o valor pago tem que bater com o valor cheio ou com o valor já com desconto
     if round(valor_pago, 2) != valor_esperado:
         raise HTTPException(
             status_code=400,
@@ -269,7 +256,6 @@ def dashboard(empresa_id):
 
     inicio_utc, fim_utc = _janela_dia_corrente()
 
-    # --- finalizados hoje (por hora_saida): receita ---
     saidas = (
         supabase
         .table("veiculos")
@@ -291,7 +277,6 @@ def dashboard(empresa_id):
         {"hora": h, "receita": round(receita_por_hora_map[h], 2)} for h in range(24)
     ]
 
-    # --- entradas hoje (por hora_entrada): tráfego ---
     entradas = (
         supabase
         .table("veiculos")
@@ -310,7 +295,6 @@ def dashboard(empresa_id):
         {"hora": h, "entradas": trafego_por_hora_map[h]} for h in range(24)
     ]
 
-    # --- últimas 5 entradas (com seus dados) ---
     ultimas = (
         supabase
         .table("veiculos")

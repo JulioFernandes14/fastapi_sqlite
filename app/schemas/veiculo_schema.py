@@ -13,6 +13,5 @@ class VeiculoEntrada(BaseModel):
 
 
 class VeiculoSaida(BaseModel):
-    # desconto em % (0 a 100), opcional
     desconto: float = Field(default=0, ge=0, le=100)
     valor_pago: float = Field(ge=0)

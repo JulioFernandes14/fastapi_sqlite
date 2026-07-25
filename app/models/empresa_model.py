@@ -35,7 +35,6 @@ def buscar_empresa(empresa_id):
 
 
 def atualizar_config(empresa_id, preco_moto, preco_carro, preco_caminhao, quantidade_vagas):
-    # garante que a empresa existe
     buscar_empresa(empresa_id)
 
     response = (
