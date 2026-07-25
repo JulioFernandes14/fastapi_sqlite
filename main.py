@@ -19,12 +19,8 @@ def home():
     return {"msg": "API rodando"}
 
 
-# ============================================================
-#  AUTENTICAÇÃO / CONTA
-# ============================================================
 @app.post("/cadastro")
 def cadastro(user: UsuarioCreate):
-    # cria o usuário E a empresa dele de uma vez
     return usuario_controller.cadastrar(
         user.email,
         user.senha,
@@ -42,9 +38,6 @@ def listar_usuarios(usuario: dict = Depends(get_current_user)):
     return usuario_controller.listar()
 
 
-# ============================================================
-#  EMPRESA (configuração dos preços por hora, por tipo)
-# ============================================================
 @app.get("/empresa/config")
 def ver_config(usuario: dict = Depends(get_current_user)):
     return empresa_controller.ver_config(usuario["empresa_id"])
@@ -63,10 +56,6 @@ def configurar_empresa(
         config.quantidade_vagas,
     )
 
-
-# ============================================================
-#  VEÍCULOS / ESTACIONAMENTO
-# ============================================================
 @app.get("/dashboard")
 def dashboard(usuario: dict = Depends(get_current_user)):
     return veiculo_controller.dashboard(usuario["empresa_id"])
