@@ -1,5 +1,6 @@
 
 from fastapi import FastAPI, Depends
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.controllers import (
     usuario_controller,
@@ -12,6 +13,14 @@ from app.schemas.veiculo_schema import VeiculoEntrada, VeiculoSaida
 from app.auth.auth import get_current_user
 
 app = FastAPI(title="Gerenciador de Estacionamento Multiempresas")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/")
